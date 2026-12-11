@@ -39,9 +39,8 @@ def parse_args():
     # optional triggers
     parser.add_argument('--waves', action='store_true', dest='wave', help='Create waves', default=False)
     parser.add_argument('--sim-time', type=int, action='store', dest='simtime', help='simulation time for automatically generated testbench, specified in [cycles]', default=(2**16))
-    parser.add_argument('--no-coco', action='store_true', dest='nococo', help='compile only, no cocotb testbench', default=False)
     parser.add_argument('--run-all', action='store_true', dest='runall', help='Run all views, compile only', default=False)
-    parser.add_argument('--test', action='store', type=str, dest='t', help='name of cocotb test to run, should be located under verification\\block\\tests\\TEST_NAME.py', required=False)
+    parser.add_argument('--test', action='store', type=str, dest='t', help='name of cocotb test to run.\n e.g, to run verification\\block\\tests\\mytest.py, type --test mytest\n"foo" to create an automatic foo-foo test\n"all" to run all tests', required=False)
     parser.add_argument('--sim-arg', type=str, nargs='*', help='Optional test arguments, use --sim-arg ARG1=VAL1 or --sim-arg ARG2 if the argument is a boolean trigger', dest='simargs', required=False)
     
     # get arguments
@@ -53,16 +52,14 @@ def parse_args():
     # parse view name #
     if args.runall:
         view_list = get_views(cfg_path)
-        nococo = True
     elif not args.view:
         gen_err('view name must be provided to simulate')
     elif args.view=='show':
         show_views(cfg_path)
     else:
         view_list = [args.view]
-        nococo = args.nococo
         
-    return cfg_path, view_list, args.wave, args.simtime, nococo, args.t, args.simargs
+    return cfg_path, view_list, args.wave, args.simtime, args.t, args.simargs
 
 # Generates a makefile
 def _make_make(work_dir: str, top_level_module: str, block_name: str, results_names: List[str]=[], results_paths: List[str]=[]) -> Tuple[List[str], List[str]]:
@@ -102,7 +99,11 @@ def _make_make(work_dir: str, top_level_module: str, block_name: str, results_na
 
 # Get a list of input names and a list of output names for a given module
 def _get_sim_portlist(rtl_dir: Path, top_level_module: str, work_dir: Path, results_names: List[str]=[], results_paths: List[str]=[]) -> Tuple[List[str], List[str]]:
+    block_name = rtl_dir.parent.stem
     top_level_path = rtl_dir / Path(top_level_module + '.v')
+    if not top_level_path.is_file():
+        top_level_path = rtl_dir.parent.parent.parent / 'verification' / block_name /'tests' / f'{top_level_module}.v'
+    gen_validate_path(top_level_path, 'locating top level module')
     if_dict, _ = get_if(top_level_path)
     clks, rsts, inputs, outputs, panics  = [], [], [], [], []
     for dictionary in if_dict:
@@ -237,28 +238,13 @@ def _gen_tb(tb_dir: Path, work_dir: Path, block_name: str, simtime: int, test_na
     homedir_tb_path = tb_dir / Path(block_name + '_tb.py') 
     workdir_tb_path = work_dir / Path(block_name + '_tb.py')   
     auto_tb_path = Path(os.environ['tools_dir']) / Path('resources/auto_tb_template.py')
+    user_tb_hdr = Path(os.environ['tools_dir']) / Path('resources/tb_header.py')
     logfile = work_dir / f'run.log'
     if logfile.is_file():
         os.remove(logfile)
     
-    # Add some things to the user specified test
-    user_tb_added_content = f'''
-import sys
-sys.path.append('{str(homedir_tb_path.parent.parent)}')
-sys.path.append('{os.environ['tools_dir']}')
-import logging
-import cocotb
-from cocotb.log import SimTimeContextFilter, SimColourLogFormatter, SimLogFormatter
-strm_hdlr = logging.StreamHandler(sys.stdout)
-strm_hdlr.addFilter(SimTimeContextFilter())
-strm_hdlr.setFormatter(SimColourLogFormatter())
-file_hdlr = logging.FileHandler('{logfile}')
-file_hdlr.addFilter(SimTimeContextFilter())
-file_hdlr.setFormatter(SimLogFormatter())
-cocotb.logging.getLogger().handlers = [strm_hdlr, file_hdlr]\n'''
-
     # Take specified test:
-    if test_name:
+    if test_name!='foo' and test_name!='all':
 
         sys.path.insert(0, str(tb_dir.parent)) 
         spec_tb_path = tb_dir / f'{test_name}.py'
@@ -272,7 +258,18 @@ cocotb.logging.getLogger().handlers = [strm_hdlr, file_hdlr]\n'''
 
         gen_validate_path(spec_tb_path, f'locate specified test {test_name}')
         gen_note(f'simulating the test found in the user specified path {spec_tb_path}')
-        tb_contents = user_tb_added_content
+
+        # read in a generic tb header
+        with open(user_tb_hdr, 'r') as file:
+            tb_contents = file.read()
+        
+        pkgs_path = work_dir / 'pkgs.fl'
+        gen_validate_path(pkgs_path, 'locating packages path during test genration')
+        pkgs_str = ''
+        with open(pkgs_path) as file:
+            for line in file:
+                pkgs_str += f'sys.path.append("{line.strip()}")\n'
+        tb_contents = tb_contents.replace('{PACKAGES}', pkgs_str)
         
         # Find test actual arguments
         actual_sim_args = get_sim_args(spec_tb_path, test_name)
@@ -311,7 +308,7 @@ cocotb.logging.getLogger().handlers = [strm_hdlr, file_hdlr]\n'''
         tb_contents = append_test(tb_contents, given_sim_arg_py_code, spec_tb_path, test_name)
                 
     # Generate automatic testbench:
-    elif not homedir_tb_path.is_file():
+    elif test_name!='all': 
         gen_note(f'there is no existing testbench in {homedir_tb_path}, an automatic one will be generated')
         with open(auto_tb_path, 'r') as file:
             tb_contents = file.read()
@@ -319,13 +316,15 @@ cocotb.logging.getLogger().handlers = [strm_hdlr, file_hdlr]\n'''
         tb_contents = tb_contents.replace('{ITERATIONS}', str(simtime))
     
     # Get existing testbench from verification directory:
+    #else:
+    #    gen_note(f'found an existing testbench in {homedir_tb_path}, this will be used for simulation')
+    #    # add verification directory to sys path in case there are some additional files in there:
+    #    sys.path.insert(0, str(tb_dir.parent)) 
+    #    tb_contents = user_tb_added_content
+    #    with open(homedir_tb_path, 'r') as file:
+    #        tb_contents += file.read()
     else:
-        gen_note(f'found an existing testbench in {homedir_tb_path}, this will be used for simulation')
-        # add verification directory to sys path in case there are some additional files in there:
-        sys.path.insert(0, str(tb_dir.parent)) 
-        tb_contents = user_tb_added_content
-        with open(homedir_tb_path, 'r') as file:
-            tb_contents += file.read()
+        gen_err('running all tests concurrently is not supported yet')
     
     # Write testbench to workdir
     with open(workdir_tb_path, 'w') as worktb_file:
@@ -478,7 +477,8 @@ def create_test(tb_dir: Path, work_dir: Path, top_level_module: str, rtl_dir: Pa
     return results_names, results_paths
 
 # 4. Run simulation 
-def run_sim(work_dir: Path, top_level_module: str, waves: bool, nococo: bool=False, results_names: List[str]=[], results_paths: List[str]=[]) -> Tuple[List[str], List[str]]:
+def run_sim(work_dir: Path, top_level_module: str, waves: bool, test_name: bool=False, results_names: List[str]=[], results_paths: List[str]=[]) -> Tuple[List[str], List[str]]:
+    nococo = not test_name
     # 0. Temporarly edit design to include vcd dump
     if not nococo and waves:
         _add_dump_vcd(work_dir, top_level_module)
@@ -501,7 +501,7 @@ def run_sim(work_dir: Path, top_level_module: str, waves: bool, nococo: bool=Fal
 
 def main() -> None:
     # 0. Parse user arguments
-    cfg_path, view_list, waves, simtime, nococo, test_name, sim_args = parse_args()
+    cfg_path, view_list, waves, simtime, test_name, sim_args = parse_args()
     # Iterate over all views in view list:
     for view in view_list:
         results_names, results_paths = [], []
@@ -512,10 +512,11 @@ def main() -> None:
         # 3. Find top-level-module
         top_level_module = get_top_level_path(cfg_path, view).stem
         # 4. Create test files: makefile and testbench
-        if not nococo:
+        if test_name:
             results_names, results_paths = create_test(tb_dir, work_dir, top_level_module, rtl_dir, block_name, simtime, test_name, sim_args, results_names, results_paths)
         # 5. Run simulation
-        results_names, results_paths, failed = run_sim(work_dir, top_level_module, waves, nococo, results_names, results_paths)
+        results_names, results_paths, failed = run_sim(work_dir, top_level_module, waves, test_name, results_names, results_paths)
+        # failed = False
         # 6. Print log
         log_header = f'View {view} - Simulation Completed Successfully' if not failed else f'View {view} - Simulation Failed'
         gen_outlog(results_names, results_paths, log_header, failed)

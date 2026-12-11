@@ -243,7 +243,7 @@ def check_local_children(directory):
                 ws_path = cfg_path.parent.parent.parent.parent.parent
                 views_list = get_views(cfg_path)
                 for view in views_list:
-                    _, _, _ = parse_cfg_rec(ws_path, Path(os.path.join(root, file)), view, release=True)
+                    _, _, _, _ = parse_cfg_rec(ws_path, Path(os.path.join(root, file)), view, release=True)
     
 # Usage: release.py -m <release message> --type <release type>
 def main() -> None:

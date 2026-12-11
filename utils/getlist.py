@@ -24,6 +24,18 @@ def _gen_fl(work_dir: Path, file_list: List[Path], results_names: List[str]=[], 
     return results_names, results_paths
 
 # build defines file
+def build_packages_file(pkgs_list: List[str], work_dir: Path, results_names: List[str]=[], results_paths: List[str]=[]):
+    pkgs_path = work_dir / 'pkgs.fl'
+    with open(pkgs_path, 'w') as file:
+        for pkg in pkgs_list:
+            gen_validate_path(pkg, f'locating package {pkg}', True)
+            file.write(f'{pkg}\n')
+    gen_note(f'generated a package list {pkgs_path}')
+    results_names.append('pkgs_list')
+    results_paths.append(pkgs_path)
+    return results_names, results_paths
+
+# build defines file
 def build_defines_file(defines_list: List[str], work_dir: Path, file_list: List[Path]) -> List[Path]:
     defines_path = work_dir / 'defs.v'
     with open(defines_path, 'w') as file:
@@ -80,7 +92,7 @@ def getlist(ws_path: Path, cfg_path: Path, view: str, work_dir: Path, create_fil
     work_dir.mkdir(parents=True, exist_ok=True)
 
     # get filelist
-    file_list, defines_list, regs_list = parse_cfg_rec(ws_path, cfg_path, view, [], [], [])
+    file_list, defines_list, regs_list, pkgs_list = parse_cfg_rec(ws_path, cfg_path, view, [], [], [], [])
     
     # resolve paths to full path version
     for i in range(len(file_list)):
@@ -92,6 +104,7 @@ def getlist(ws_path: Path, cfg_path: Path, view: str, work_dir: Path, create_fil
     # Create verilog files from python descriptors
     file_list = build_verilog_rgfs(regs_list, work_dir, file_list)
 
+
     # remove duplicates
     seen = set()
     file_list = [x for x in file_list if not (x in seen or seen.add(x))]
@@ -99,5 +112,7 @@ def getlist(ws_path: Path, cfg_path: Path, view: str, work_dir: Path, create_fil
     # Create filelist
     if create_file:
         results_names, results_paths = _gen_fl(work_dir, file_list, results_names, results_paths)
+        # Create packges list
+        results_names, results_paths = build_packages_file(pkgs_list, work_dir) 
     
     return results_names, results_paths

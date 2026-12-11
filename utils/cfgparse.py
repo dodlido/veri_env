@@ -92,6 +92,12 @@ def _get_files(config: configparser, view: str, cfg_path: Path) -> List[Path]:
     
     return files_paths
 
+def _get_pkgs(config: configparser, view: str, cfg_path: Path) -> List[str]:
+    if view=='pkg':
+        return [cfg_path.parent.parent.parent]
+    else:
+        return []
+    
 def _get_defines(config: configparser, view: str) -> List[str]:
 
     # parse defines
@@ -238,7 +244,7 @@ def get_top_level_path(cfg_path: Path, view: str) -> Path:
     return top_level_path
 
 # parses through a config file, getting entire file list from all children
-def parse_cfg_rec(ws_path: Path, cfg_path: Path, view: str, file_list: List[Path] = [], defines_list: List[str] = [], regs_list=[], release=False) -> Tuple[List[Path], List[str], List[Path]]:
+def parse_cfg_rec(ws_path: Path, cfg_path: Path, view: str, file_list: List[Path] = [], defines_list: List[str] = [], regs_list=[], pkgs_list=[], release=False) -> Tuple[List[Path], List[str], List[Path]]:
     
     # read configuration file
     cfg = configparser.ConfigParser()
@@ -252,17 +258,19 @@ def parse_cfg_rec(ws_path: Path, cfg_path: Path, view: str, file_list: List[Path
     if names:
         for i,_ in enumerate(names):
             # for every children in list re-call this function
-            additional_files, additional_defines, additional_regs = parse_cfg_rec(ws_path, paths[i], views[i], file_list, defines_list, regs_list, release)
+            additional_files, additional_defines, additional_regs, additional_pkgs = parse_cfg_rec(ws_path, paths[i], views[i], file_list, defines_list, regs_list, pkgs_list, release)
             file_list += additional_files
             defines_list += additional_defines
             regs_list += additional_regs
+            pkgs_list += additional_pkgs
     
     # append current files and defines
     file_list += _get_files(cfg, view, cfg_path)
     defines_list += _get_defines(cfg, view)
     regs_list += _get_regs(cfg, view, cfg_path)
+    pkgs_list += _get_pkgs(cfg, view, cfg_path)
         
-    return list(set(file_list)), list(set(defines_list)), list(set(regs_list))
+    return list(set(file_list)), list(set(defines_list)), list(set(regs_list)), list(set(pkgs_list))
 
 def parse_children(ws_path: Path, cfg_path: Path, view: str)-> Tuple[List[str], List[Path], List[str]]:
     

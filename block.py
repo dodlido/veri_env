@@ -46,17 +46,20 @@ def parse_args():
     if args.b=='show':
         gen_show_blk(proj_path)
 
-    # parse block path
-    if not args.b:
-        gen_err('block name must be provided')
-    block_path = proj_path / 'design' / args.b
-    if block_path.is_dir():
-        gen_err(f'path {block_path} is already occupied, did not override it')
-
     # verification / design:
     _type = 'both' if not args.t else args.t
     design = _type=='both' or _type=='design' 
     verif  = _type=='both' or _type=='verif' 
+
+    # parse block path
+    if not args.b:
+        gen_err('block name must be provided')
+    block_path = proj_path / 'design' / args.b
+    if block_path.is_dir() and design:
+        gen_err(f'path {block_path} is already occupied, did not override it')
+    verif_path = proj_path / 'verification' / args.b
+    if verif_path.is_dir() and verif:
+        gen_err(f'path {verif_path} is already occupied, did not override it')
     
     return block_path, design, verif
 

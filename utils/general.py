@@ -30,9 +30,11 @@ def gen_validate_path(path: Path, what_failed: str='', is_dir: bool=False) -> No
         gen_err(f'file {path} does not exist, failed to {what_failed}')
 
 # return path which is a parent of src_path and the first child of root
-def gen_search_parent(src_path: Path, root: Path) -> Path:
-    if root not in src_path.parents:
+def gen_search_parent(src_path: Path, root: Path, must_find: bool=True) -> Path:
+    if root not in src_path.parents and must_find:
         gen_err(f'{root} not in {src_path}', 2)
+    elif root not in src_path.parents:
+        return None
     while src_path.parent != root:
         src_path = src_path.parent
     return src_path
@@ -65,7 +67,9 @@ def gen_find_cfg_file(given_cfg_path: Path=None, ws: str=None, project: str=None
             gen_validate_path(project_path, 'project path was not found', True)
         # step 3 - infer block
         if not block: # block not specified --> we must be in one
-            block_path = gen_search_parent(Path.cwd().absolute(), (project_path / 'design'))
+            block_path = gen_search_parent(Path.cwd().absolute(), (project_path / 'design'), False)
+            if not block_path:
+                block_path = gen_search_parent(Path.cwd().absolute(), (project_path / 'verification'), False)
             gen_validate_path(block_path, 'block path was not found', True)
         elif block=='show': # block show chosen
             gen_show_blk(project_path)

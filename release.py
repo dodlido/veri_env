@@ -238,6 +238,9 @@ def check_local_children(directory):
     cfg_files = []  # List to store the file paths of all .cfg files
     for root, dirs, files in os.walk(directory):  # Recursively walk through directory
         for file in files:
+            # skip templates and example workspaces, they are not real blocks
+            if Path(root).parts and {"resources", "examples"} & set(Path(root).parts):
+                continue
             if file.endswith(".cfg"):  # Check if the file has a ".cfg" suffix
                 cfg_path = Path(os.path.join(root, file))
                 ws_path = cfg_path.parent.parent.parent.parent.parent
